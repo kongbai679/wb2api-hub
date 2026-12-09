@@ -4,7 +4,7 @@
   "min_version": "0.0.0",
   "release_url": "https://github.com/kongbai679/wb2api-hub/releases/tag/v2.1.4",
   "url": "https://github.com/kongbai679/wb2api-hub/releases/download/v2.1.4/wb2api-v2.1.4-full.zip",
-  "sha256": "5140dab06d882b18b6a6e2793a3c755171e0b7cd0c3588b59a7b8259c6e4867c",
+  "sha256": "221bb9c43d9ff0df3a73a92ed099028da82de5442c465cb5797af8b7f59fd0a5",
   "notes": "强制更新：新增云更新清单、/v1 强制更新闸门、wb_selfupdate 自更新器；账号与用量数据保留。",
   "published_at": "2026-12-09"
 }
