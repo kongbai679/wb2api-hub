@@ -163,13 +163,21 @@ def sha256_file(path):
 
 
 def extract_zip(archive, dest):
+    dest = Path(dest)
     with zipfile.ZipFile(archive) as bundle:
         for info in bundle.infolist():
             name = info.filename
             parts = Path(name).parts
             if name.startswith("/") or ".." in parts:
                 raise UpdateError("更新包里有非法路径：%s" % name)
-        bundle.extractall(dest)
+            bundle.extract(info, dest)
+            # zipfile 默认不还原 Unix 权限；TLS 桥与脚本丢了 +x 就跑不起来。
+            mode = (info.external_attr >> 16) & 0o777
+            if mode:
+                try:
+                    os.chmod(dest / name, mode)
+                except OSError:
+                    pass
 
 
 def find_source(extracted):

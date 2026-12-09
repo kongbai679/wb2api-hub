@@ -220,15 +220,22 @@ do_update() {
   esac
   echo
   echo "开始安装更新（会短暂停止服务）..."
-  svc_stop keep-watch
+  # 守护进程每 15 秒会拉起服务，更新期间必须先停掉，否则会把旧进程拉回来。
+  WAS_WATCH=0
+  watch_running && WAS_WATCH=1
+  watch_stop
+  svc_stop
   ( cd "$DIR" && /data/local/tmp/tmrun.sh python3 -m wb_selfupdate --apply )
   RC=$?
   if [ "$RC" -ne 0 ]; then
     echo "更新失败，尝试启动旧版本..."
     svc_start
+    [ "$WAS_WATCH" = "1" ] && watch_start
     return 1
   fi
   svc_start
+  [ "$WAS_WATCH" = "1" ] && watch_start
+  return 0
 }
 
 show_menu() {
