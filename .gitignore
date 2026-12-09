@@ -1,0 +1,18 @@
+# 运行时数据（凭证 / 用量 / 日志 / 媒体产物）
+wb2api/accounts/
+wb2api/usage/
+wb2api/logs/
+wb2api/media/
+wb2api/catalog/*.json
+!wb2api/catalog/README.txt
+
+# Python
+__pycache__/
+*.py[cod]
+.venv/
+
+# 系统与编辑器
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/
