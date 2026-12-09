@@ -201,14 +201,20 @@ boot_off() {
 }
 
 # ---- 云更新 ----
+have_selfupdate() {
+  ( cd "$DIR" && /data/local/tmp/tmrun.sh python3 -c "import wb_selfupdate" >/dev/null 2>&1 )
+}
+
 check_update() {
   env_ok || return 1
+  have_selfupdate || { echo "当前版本没有 wb_selfupdate.py：请重新运行 install-env.sh 升级到 v2.1.4"; return 1; }
   [ -f "$DIR/cacert.pem" ] && export SSL_CERT_FILE="$DIR/cacert.pem"
   ( cd "$DIR" && /data/local/tmp/tmrun.sh python3 -m wb_selfupdate --check )
 }
 
 do_update() {
   env_ok || return 1
+  have_selfupdate || { echo "当前版本没有 wb_selfupdate.py：请重新运行 install-env.sh 升级到 v2.1.4"; return 1; }
   [ -f "$DIR/cacert.pem" ] && export SSL_CERT_FILE="$DIR/cacert.pem"
   echo "检查云更新..."
   OUT=$( ( cd "$DIR" && /data/local/tmp/tmrun.sh python3 -m wb_selfupdate --check ) 2>&1 )
