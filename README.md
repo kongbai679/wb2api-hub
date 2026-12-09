@@ -1,10 +1,10 @@
 <div align="center">
 
-# WorkBuddy2API-Hub · v2.1.3 全套
+# WorkBuddy2API-Hub · v2.1.4 全套
 
 **把 WorkBuddy（国际版 / 国内版）与华为云 CodeArts 的多账号能力，封装成本地运行的 OpenAI 兼容网关 + Web 管理面板**
 
-![Version](https://img.shields.io/badge/version-2.1.3-2496ED?style=flat-square)
+![Version](https://img.shields.io/badge/version-2.1.4-2496ED?style=flat-square)
 ![Python](https://img.shields.io/badge/Python-3.9%2B-blue?style=flat-square)
 ![API](https://img.shields.io/badge/API-OpenAI%20Compatible-412991?style=flat-square)
 ![Platform](https://img.shields.io/badge/Windows%20%7C%20macOS%20%7C%20Linux%20%7C%20Docker%20%7C%20Android-0DBD8B?style=flat-square)
@@ -14,7 +14,7 @@
 
 > **来源说明**
 > 核心源码来自开源项目 [ardeyouxipianyi/workbuddy2api-hub](https://github.com/ardeyouxipianyi/workbuddy2api-hub)（MIT License）。
-> 本仓库是 **v2.1.3 完整分发包**：在原始源码之外，补齐了 Android root 一键安装脚本、Termux 运行前缀、
+> 本仓库是 **v2.1.4 完整分发包**：在原始源码之外，补齐了 Android root 一键安装脚本、Termux 运行前缀、
 > 控制台 `wb.sh` 与中文部署文档，由「忘念」整理打包。原项目的许可、致谢与免责声明见 [`NOTICE.md`](NOTICE.md)
 > 与 [`wb2api/README.md`](wb2api/README.md)。
 
@@ -216,7 +216,7 @@ curl -fsSL https://raw.githubusercontent.com/ardeyouxipianyi/workbuddy2api-hub/m
 把整个目录（`install-env.sh`、`termux-bootstrap.zip`、`scripts/`、`wb2api/`）放到手机存储任意位置，然后：
 
 ```bash
-su -c "sh /storage/emulated/0/下载/wb2api-v2.1.3/install-env.sh"
+su -c "sh /storage/emulated/0/下载/wb2api-v2.1.4/install-env.sh"
 ```
 
 可选参数：
@@ -264,6 +264,42 @@ python3 -m wb_proxy --host 127.0.0.1 --port 8788
 ```
 
 要求 Python 3.9+，无需 `pip install`。首次启动会自动创建 `accounts/` 与 `usage/`。
+
+### 5.5 云更新（强制更新）
+
+网关内置云更新检查，默认开启：
+
+- 清单：`https://raw.githubusercontent.com/kongbai679/wb2api-hub/main/update.json`
+- 启动后 30 秒补查一次，之后每 24 小时一次；面板可手动「立即检查」。
+- 清单里 `force: true`，或本地版本低于 `min_version` 时，`/v1/*` 全部返回 **503 `update_required`**；
+  面板、`/health`、`/updates` 仍然可用，方便查看状态并安装。
+- 没有「跳过此版本」。覆盖前会把旧程序文件备份到 `updates/backup-<旧版本>/`。
+- 账号、用量、日志、`.apikey`、`cacert.pem`、`catalog/*.json` 安装时一律保留。
+
+Android 控制台：
+
+```bash
+su -c "sh /storage/emulated/0/wb终端/wb.sh check-update"   # 只检查
+su -c "sh /storage/emulated/0/wb终端/wb.sh update"         # 检查 + 安装 + 重启
+```
+
+`update` 的流程：检查 → 停服务 → 下载 → 校验 SHA-256 → 备份 → 覆盖程序 → 重启。
+
+桌面 / Docker（先停掉正在跑的服务）：
+
+```bash
+cd wb2api
+python3 -m wb_selfupdate --check
+python3 -m wb_selfupdate --apply
+```
+
+| 环境变量 | 作用 |
+|---|---|
+| `WB_UPDATE_MANIFEST` | 覆盖清单地址（自建镜像用） |
+| `WB_FORCE_UPDATE=0` | 只检查、不锁 API（调试用） |
+| `WB_UPDATE_REPO` | 覆盖 `owner/repo`，仅影响 Releases API 回退 |
+
+> 2.1.3 及更早版本没有清单逻辑，需要手动升级到 2.1.4 后才会进入强制更新链路。
 
 ---
 
@@ -379,6 +415,7 @@ export ANTHROPIC_API_KEY="sk-wb-你的key"
 .
 ├── README.md                  # 本文件：总览 / 部署 / 环境 / App
 ├── README-安装步骤.md          # Android root 部署与排错（详细版）
+├── update.json                # 云更新清单（版本 / force / 资产 / SHA-256）
 ├── NOTICE.md                  # 来源、许可与第三方声明
 ├── install-env.sh             # Android 一键安装（7 步）
 ├── termux-bootstrap.zip       # Termux aarch64 前缀（33 MB，已校验 SHA-256）
@@ -388,6 +425,7 @@ export ANTHROPIC_API_KEY="sk-wb-你的key"
 │   └── tmrun.sh               # Termux 环境包装（PATH/PREFIX/TMPDIR）
 └── wb2api/                    # 网关源码（不含账号、日志、Key）
     ├── wb_proxy.py            # 主程序 / HTTP 路由 / 协议转换
+    ├── wb_selfupdate.py       # 云更新：检查 / 下载 / 校验 / 就地安装
     ├── wb_accounts.py         # 账号池与 OAuth
     ├── wb_scheduler.py        # 调度与配额
     ├── wb_pricing.py          # 计费与积分
@@ -431,6 +469,8 @@ wb2api/logs/         # 日志
 | Android 装 Python 失败 | 确认能访问清华镜像；`apt update` 手动重试 |
 | 想换控制台位置 | 改 `install-env.sh` 的 `CONSOLE_DIR`，或直接编辑 `/storage/emulated/0/wb终端/wb.sh` |
 | 端口改了但客户端连不上 | Base URL 的端口要同步改 |
+| 客户端全部 503，提示 `update_required` | 有新版本且被标记强制更新；跑 `wb.sh update` 或按 5.5 节安装 |
+| 更新检查失败 | 看面板「更新」卡片；国内网络可给更新检查配代理槽，或设 `WB_UPDATE_MANIFEST` 指向镜像 |
 
 ---
 

@@ -1,4 +1,4 @@
-# WorkBuddy2API-Hub v2.1.3 · 部署包
+# WorkBuddy2API-Hub v2.1.4 · 部署包
 
 **作者：忘念**
 
@@ -242,7 +242,22 @@ su -c "sh /storage/emulated/0/wb终端/wb.sh boot-on"
 su -c "sh /storage/emulated/0/wb终端/wb.sh boot-off"
 su -c "sh /storage/emulated/0/wb终端/wb.sh watch-on"
 su -c "sh /storage/emulated/0/wb终端/wb.sh watch-off"
+su -c "sh /storage/emulated/0/wb终端/wb.sh check-update"   # 检查云更新
+su -c "sh /storage/emulated/0/wb终端/wb.sh update"         # 检查 + 安装 + 重启
 ```
+
+### 8.1 云更新（强制更新）
+
+v2.1.4 起网关默认每天检查一次 `update.json`。远端 `force: true` 时，`/v1/*`
+会返回 503 `update_required`，面板和 `/health` 仍可用。安装命令：
+
+```bash
+su -c "sh /storage/emulated/0/wb终端/wb.sh update"
+```
+
+安装过程会停服务、下载、校验 SHA-256、把旧文件备份到
+`/data/local/tmp/wb2api/updates/backup-<旧版本>/`，再覆盖程序并重启。
+`accounts/`、`usage/`、`logs/`、`.apikey`、`cacert.pem` 不会被覆盖。
 
 - **开机自启默认关闭**。打开后会写 `/data/adb/boot-completed.d/wb2api.sh`。
 - **守护进程默认关闭**。打开后每 20 秒检查一次，服务被杀掉会自动拉起

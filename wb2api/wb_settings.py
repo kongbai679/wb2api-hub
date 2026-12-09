@@ -3105,12 +3105,13 @@ def set_accounts_separate_tab(accounts_dir, separate):
 def update_check_enabled(accounts_dir):
     """Whether the gateway checks for a newer release once a day.
 
-    Off unless the operator turns it on, and off for an install that predates
-    the key: this is the one setting here whose missing value means "no", since
-    enabling it makes the gateway talk to GitHub on its own schedule. The manual
-    check in the panel ignores this switch entirely.
+    On by default since v2.1.4: cloud updates are mandatory, so a fresh install
+    must know about a newer release without the operator flipping a switch
+    first. An explicit false in settings.json still turns the background check
+    off (the manual check in the panel ignores this switch entirely).
     """
-    return load(accounts_dir).get(UPDATE_CHECK_ENABLED_KEY) is True
+    value = load(accounts_dir).get(UPDATE_CHECK_ENABLED_KEY)
+    return True if value is None else value is True
 
 
 def set_update_check_enabled(accounts_dir, enabled):

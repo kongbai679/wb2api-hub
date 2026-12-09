@@ -8,10 +8,9 @@
 
 三条硬约束：
 
-1. **默认关闭**。每日检查是 operator 显式打开的偏好；缺键、false 都是关闭，
-   关闭时后台一个请求都不发。打开后，进程每次启动补问一次（tag 与发布页不落盘，
-   重启不补就问不回来），一小时最多补 6 次以免崩溃重启循环刷配额，稳态下仍是
-   每 24 小时一次。
+1. **默认开启**（v2.1.4 起）。每日检查一次；面板仍可关闭，关闭后后台一个请求
+   都不发。开启时进程每次启动补问一次（tag 与发布页不落盘，重启不补就问不回来），
+   一小时最多补 6 次以免崩溃重启循环刷配额，稳态下仍是每 24 小时一次。
 2. **失败不致命**。网络超时、HTTP 错误、JSON 坏了都只记一行短原因，网关照常
    服务；后台检查永远不挡请求路径。
 3. **只留安全运维字段**。落盘的只有「上次尝试时间 / 上次成功时间 / 见过的版本
@@ -32,7 +31,7 @@ import wb_settings
 
 # 默认仍指向官方仓库。自建 fork 的 systemd 服务可通过 WB_UPDATE_REPO 指定
 # 自己的 Release 源；该值只允许 owner/repo 形状，避免把更新请求导向任意主机。
-DEFAULT_REPOSITORY = "ardeyouxipianyi/workbuddy2api-hub"
+DEFAULT_REPOSITORY = "kongbai679/wb2api-hub"
 REPOSITORY_RE = re.compile(r"^[A-Za-z0-9_.-]{1,100}/[A-Za-z0-9_.-]{1,100}$")
 
 
@@ -47,6 +46,10 @@ RELEASES_URL = "https://api.github.com/repos/%s/releases" % REPOSITORY
 # 回退路径：网页端点的 302 Location 末尾就是最新稳定版 tag。它按网页计流量，
 # 不受 API 那 60 次/小时/出口 IP 的匿名配额限制，也不需要凭据。
 LATEST_RELEASE_URL = "https://github.com/%s/releases/latest" % REPOSITORY
+# 云更新清单：带 force / min_version / 资产直链与 SHA-256。raw.githubusercontent
+# 不走 API 配额，国内也比 api.github.com 稳；清单缺失时才回退 Releases API。
+MANIFEST_URL = (os.environ.get("WB_UPDATE_MANIFEST")
+                or "https://raw.githubusercontent.com/%s/main/update.json" % REPOSITORY)
 TAG_RE = re.compile(r"/releases/tag/([^/?#]+)")
 # 可选凭据：认证请求的配额是 5000 次/小时。只从环境变量读，绝不落盘
 # （模块头第 3 条）。
@@ -132,6 +135,49 @@ def pick_latest(releases, current_version):
         "url": safe_url(entry.get("html_url")),
         "published_at": str(entry.get("published_at") or "").strip()[:32],
         "newer": is_newer(text, current_version),
+        "force": False,
+        "min_version": "",
+        "download_url": "",
+        "sha256": "",
+        "notes": "",
+    }
+
+
+def fetch_manifest(url=None, timeout=REQUEST_TIMEOUT, proxy=""):
+    """读取 update.json 清单。任何失败都抛给调用方，由调用方回退 Releases API。"""
+    request = urllib.request.Request(
+        url or MANIFEST_URL,
+        headers={"User-Agent": USER_AGENT, "Accept": "application/json"})
+    with _open(request, timeout, proxy) as response:
+        body = response.read(MAX_BODY).decode("utf-8", "replace")
+    return json.loads(body)
+
+
+def pick_manifest(document, current_version):
+    """把 update.json 收敛成和 pick_latest 同形状的一条记录。"""
+    if not isinstance(document, dict):
+        raise ValueError("manifest is not an object")
+    version = parse_version(document.get("version"))
+    if version is None:
+        raise ValueError("manifest version is not X.Y.Z")
+    text = "%d.%d.%d" % version
+    download = safe_url(document.get("url"))
+    if not download:
+        raise ValueError("manifest url is not a github release asset")
+    sha = str(document.get("sha256") or "").strip().lower()
+    if sha and not re.fullmatch(r"[0-9a-f]{64}", sha):
+        raise ValueError("manifest sha256 is malformed")
+    return {
+        "version": text,
+        "tag": "v" + text,
+        "url": safe_url(document.get("release_url")) or download,
+        "download_url": download,
+        "sha256": sha,
+        "notes": str(document.get("notes") or "")[:1000],
+        "published_at": str(document.get("published_at") or "").strip()[:32],
+        "newer": is_newer(text, current_version),
+        "force": bool(document.get("force")),
+        "min_version": str(document.get("min_version") or "").strip()[:32],
     }
 
 
@@ -334,11 +380,30 @@ class UpdateChecker(threading.Thread):
     def status(self):
         picked = self._latest or {}
         latest = picked.get("version") or ""
+        available = is_newer(latest, self.current_version)
+        force = bool(picked.get("force"))
+        min_version = str(picked.get("min_version") or "")
+        below_min = False
+        if min_version:
+            current = parse_version(self.current_version)
+            floor = parse_version(min_version)
+            below_min = bool(current and floor and current < floor)
+        # 强制更新：远端清单 force=true，或本地低于 min_version。没有「跳过」。
+        required = bool(available and (force or below_min))
+        if str(os.environ.get("WB_FORCE_UPDATE") or "").strip().lower() in (
+                "0", "false", "no", "off"):
+            required = False
         return {
             "current_version": self.current_version,
             "latest_version": latest or None,
             "latest_tag": picked.get("tag") or "",
-            "update_available": is_newer(latest, self.current_version),
+            "update_available": available,
+            "force_update": force,
+            "required": required,
+            "min_version": min_version or None,
+            "download_url": picked.get("download_url") or "",
+            "sha256": picked.get("sha256") or "",
+            "notes": picked.get("notes") or "",
             "enabled": self.enabled(),
             "checking": self._checking,
             "last_attempt": _stamp(self._last_attempt),
@@ -395,26 +460,35 @@ class UpdateChecker(threading.Thread):
     def _run_check(self):
         self._last_attempt = time.time()
         self._last_error = ""
+        proxy = ""
+        try:
+            route = wb_settings.update_check_proxy_slot(self.settings_dir)
+            if route == wb_settings.UPDATE_CHECK_PROXY_SYSTEM:
+                proxy = wb_settings.UPDATE_CHECK_PROXY_SYSTEM
+            elif route:
+                slot = wb_settings.find_proxy_slot(self.settings_dir, route)
+                if slot and slot.get("enabled", True):
+                    proxy = slot.get("url") or ""
+        except Exception:
+            proxy = ""
         try:
             if self._fetch is not None:
                 document = json.loads(self._fetch(RELEASES_URL, REQUEST_TIMEOUT))
+                if not isinstance(document, list):
+                    raise ValueError("releases document is not a list")
+                picked = pick_latest(document, self.current_version)
             else:
-                proxy = ""
+                # 优先 update.json：带 force / min_version / 资产直链 / SHA-256，
+                # 也不吃 api.github.com 的匿名配额。清单不可用时回退 Releases API。
                 try:
-                    route = wb_settings.update_check_proxy_slot(self.settings_dir)
-                    if route == wb_settings.UPDATE_CHECK_PROXY_SYSTEM:
-                        proxy = wb_settings.UPDATE_CHECK_PROXY_SYSTEM
-                    elif route:
-                        slot = wb_settings.find_proxy_slot(self.settings_dir, route)
-                        if slot and slot.get("enabled", True):
-                            proxy = slot.get("url") or ""
+                    picked = pick_manifest(fetch_manifest(proxy=proxy),
+                                           self.current_version)
                 except Exception:
-                    proxy = ""
-                document = json.loads(fetch_releases(
-                    RELEASES_URL, REQUEST_TIMEOUT, proxy=proxy))
-            if not isinstance(document, list):
-                raise ValueError("releases document is not a list")
-            picked = pick_latest(document, self.current_version)
+                    document = json.loads(fetch_releases(
+                        RELEASES_URL, REQUEST_TIMEOUT, proxy=proxy))
+                    if not isinstance(document, list):
+                        raise ValueError("releases document is not a list")
+                    picked = pick_latest(document, self.current_version)
         except Exception as exc:
             # 契约上失败不致命：保留上一次的结论，只把一行短原因报出去。
             self._last_error = describe_failure(exc)

@@ -6,7 +6,7 @@
 
 - **WorkBuddy2API-Hub** — <https://github.com/ardeyouxipianyi/workbuddy2api-hub>
 - 许可：**MIT License**（见 [`wb2api/LICENSE`](wb2api/LICENSE)）
-- 版本基线：**v2.1.3**
+- 版本基线：**v2.1.4**
 
 上游项目的协议逆向、调度、面板、文档等成果归其作者与贡献者所有。本仓库保留原始
 LICENSE、README、docs 与致谢列表，未删除任何版权声明。

@@ -3,6 +3,7 @@ wb2api/accounts/
 wb2api/usage/
 wb2api/logs/
 wb2api/media/
+wb2api/updates/
 wb2api/catalog/*.json
 !wb2api/catalog/README.txt
 

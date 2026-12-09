@@ -1,12 +1,13 @@
 #!/system/bin/sh
 # ============================================================
-#  WorkBuddy2API-Hub 控制台（v2.1.3 · 端口 8788）
+#  WorkBuddy2API-Hub 控制台（v2.1.4 · 端口 8788）
 #   作者：忘念
 #
 #   菜单： su -c "sh /storage/emulated/0/wb终端/wb.sh"
 #   直调： sh /storage/emulated/0/wb终端/wb.sh start|stop|restart|status|log
 #         sh /storage/emulated/0/wb终端/wb.sh boot-on|boot-off|boot-status
 #         sh /storage/emulated/0/wb终端/wb.sh watch-on|watch-off
+#         sh /storage/emulated/0/wb终端/wb.sh check-update|update
 #   说明： 控制台放在手机存储（文件管理器可直接查看/编辑）；
 #          /data/local/tmp/wb.sh 保留一份稳定副本，供开机自启与守护调用。
 # ============================================================
@@ -199,6 +200,36 @@ boot_off() {
   echo "开机自启: 已关闭"
 }
 
+# ---- 云更新 ----
+check_update() {
+  env_ok || return 1
+  [ -f "$DIR/cacert.pem" ] && export SSL_CERT_FILE="$DIR/cacert.pem"
+  ( cd "$DIR" && /data/local/tmp/tmrun.sh python3 -m wb_selfupdate --check )
+}
+
+do_update() {
+  env_ok || return 1
+  [ -f "$DIR/cacert.pem" ] && export SSL_CERT_FILE="$DIR/cacert.pem"
+  echo "检查云更新..."
+  OUT=$( ( cd "$DIR" && /data/local/tmp/tmrun.sh python3 -m wb_selfupdate --check ) 2>&1 )
+  echo "$OUT"
+  case "$OUT" in
+    *'"update_available": true'*) ;;
+    *) echo "已是最新版本，无需更新"; return 0 ;;
+  esac
+  echo
+  echo "开始安装更新（会短暂停止服务）..."
+  svc_stop keep-watch
+  ( cd "$DIR" && /data/local/tmp/tmrun.sh python3 -m wb_selfupdate --apply )
+  RC=$?
+  if [ "$RC" -ne 0 ]; then
+    echo "更新失败，尝试启动旧版本..."
+    svc_start
+    return 1
+  fi
+  svc_start
+}
+
 show_menu() {
   clear 2>/dev/null
   echo "=============================================="
@@ -221,6 +252,7 @@ show_menu() {
   echo "   7) 关闭开机自启"
   echo "   8) 打开守护进程"
   echo "   9) 关闭守护进程"
+  echo "  10) 检查并安装更新"
   echo "   0) 退出"
   echo "----------------------------------------------"
   printf "   请选择: "
@@ -240,6 +272,7 @@ menu() {
       7) echo; boot_off ;;
       8) echo; watch_start ;;
       9) echo; watch_stop; echo "守护进程: 已关闭" ;;
+      10) echo; do_update ;;
       0|q|Q) echo; exit 0 ;;
       "") continue ;;
       *) echo "无效选择: $c" ;;
@@ -261,5 +294,7 @@ case "${1:-menu}" in
   boot-status) if [ -f "$BOOT_FILE" ]; then echo "开"; else echo "关"; fi ;;
   watch-on) watch_start ;;
   watch-off) watch_stop; echo "守护进程: 已关闭" ;;
-  *) echo "用法: sh $SELF {menu|start|stop|restart|status|log|boot-on|boot-off|watch-on|watch-off}" ;;
+  check-update) check_update ;;
+  update) do_update ;;
+  *) echo "用法: sh $SELF {menu|start|stop|restart|status|log|boot-on|boot-off|watch-on|watch-off|check-update|update}" ;;
 esac

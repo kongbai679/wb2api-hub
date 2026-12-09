@@ -7226,6 +7226,8 @@ def _credits_sweep(targets, paced=True):
 
 # Release discovery only - the checker never downloads or installs anything.
 UPDATES = None
+# 强制更新闸门的 5 秒缓存：status() 会读 settings.json，不能每个 /v1 请求都读盘。
+_UPDATE_GATE_CACHE = {"at": 0.0, "required": False, "latest": ""}
 ACCOUNTS_DIR = os.environ.get("ACCOUNTS_DIR") or os.path.join(os.path.dirname(os.path.abspath(__file__)), 'accounts')
 wb_pool_scope.configure_separation_resolver(
     lambda: wb_settings.pool_separation_enabled(ACCOUNTS_DIR))
@@ -12239,7 +12241,7 @@ def runtime_settings_view():
         "accounts_dir": ACCOUNTS_DIR,
         "usage_dir": USAGE_DIR,
         "settings_file": wb_settings.settings_path(ACCOUNTS_DIR),
-        "version": "2.1.3",
+        "version": "2.1.4",
     }
 def current_account():
     """Account used for display purposes (health / usage summaries)."""
@@ -21923,7 +21925,7 @@ class Handler(BaseHTTPRequestHandler):
             super().finish()
         except (ConnectionResetError, BrokenPipeError, ConnectionAbortedError):
             pass
-    server_version = "wb-proxy/2.1.3"
+    server_version = "wb-proxy/2.1.4"
     def log_message(self, fmt, *args):
         # 静默过滤前端看板高频定时心跳的正常 200 GET 请求（/logs、/usage、/accounts 轮询等）
         # 避免自增死循环刷屏与日志污染。遇 4xx/5xx 异常或所有非 GET 业务操作依然如实记录。
@@ -22251,6 +22253,35 @@ class Handler(BaseHTTPRequestHandler):
             self.wfile.flush()
         except Exception:
             pass
+    def _blocked_by_update(self, path):
+        """强制更新闸门：远端清单要求更新时，/v1/* 一律 503。
+
+        面板（/、/panel/*、/settings、/updates）与 /health 始终放行，否则用户
+        连查看状态和安装更新的入口都没有。清单拉取失败时不拦（fail-open），
+        离线部署照常工作。
+        """
+        if not path.startswith("/v1/") or UPDATES is None:
+            return False
+        now = time.time()
+        cached = _UPDATE_GATE_CACHE
+        if now - cached["at"] > 5.0:
+            try:
+                status = UPDATES.status()
+            except Exception:
+                return False
+            cached.update({"at": now,
+                           "required": bool(status.get("required")),
+                           "latest": status.get("latest_version") or ""})
+        if not cached["required"]:
+            return False
+        latest = cached["latest"] or "新版本"
+        self._error(
+            503,
+            "网关已锁定：需要强制更新到 %s。请在服务器执行 wb.sh update，"
+            "或在面板「更新」卡片安装后重试。" % latest,
+            "update_required")
+        return True
+
     def _error(self, code, message, err_type="server_error", reset_at=None):
         # Every early rejection funnels through here, so draining the body in
         # one place covers all of them. Unblock any client still waiting on
@@ -22638,6 +22669,8 @@ class Handler(BaseHTTPRequestHandler):
         parsed = urlparse(self.path)
         path = parsed.path
         query = parse_qs(parsed.query)
+        if self._blocked_by_update(path):
+            return
         # 媒体任务/目录/产物与文本模型清单、文本统计各走各的入口。
         # 媒体入口上的 /v1/models 必须拒绝，否则客户端会以为这个实例也能对话；
         # 文本入口上的媒体查询同样拒绝，避免把「没有媒体号」误报成媒体功能坏了。
@@ -22870,6 +22903,17 @@ class Handler(BaseHTTPRequestHandler):
                 "expires_at": rep.expires_at if rep else None,
             })
             info.update(key_readiness(getattr(self, "key_entry", None)))
+        if UPDATES:
+            try:
+                update = UPDATES.status()
+                info["update"] = {
+                    "required": bool(update.get("required")),
+                    "update_available": bool(update.get("update_available")),
+                    "current_version": update.get("current_version"),
+                    "latest_version": update.get("latest_version"),
+                }
+            except Exception:
+                pass
         return self._json(200, info)
     # Accept the conventional /v1 prefix and the bare path, because clients
     # differ in whether they append "/v1" themselves.
@@ -27734,6 +27778,8 @@ class Handler(BaseHTTPRequestHandler):
         if not self._apply_pinned_route():
             return
         path = self.path.split("?")[0]
+        if self._blocked_by_update(path):
+            return
         # Arrival trace for the model routes only, before any body work: the
         # chat log line is written after the body is in hand, so a request whose
         # upload is slow (or that a CDN in front of us is still buffering) left

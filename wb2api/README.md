@@ -1,5 +1,10 @@
 # WorkBuddy2API-Hub — 国际版、国内版多账号网关中枢
 
+> **本分发包（v2.1.4）新增**：`update.json` 云更新清单 + `wb_selfupdate.py`。
+> 默认开启每日检查；远端 `force: true` 时 `/v1/*` 返回 503 `update_required`，
+> 面板与 `/health` 仍可用。Android 控制台用 `wb.sh update` 安装，桌面用
+> `python3 -m wb_selfupdate --apply`。详见根目录 `README.md` 第 5.5 节。
+
 > [!IMPORTANT]
 > **官方群聊**：[https://t.me/wb2apihub](https://t.me/wb2apihub)
 >
