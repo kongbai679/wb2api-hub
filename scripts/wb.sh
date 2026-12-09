@@ -214,6 +214,7 @@ do_update() {
   OUT=$( ( cd "$DIR" && /data/local/tmp/tmrun.sh python3 -m wb_selfupdate --check ) 2>&1 )
   echo "$OUT"
   case "$OUT" in
+    *'"ok": false'*) echo "检查失败，未更新"; return 1 ;;
     *'"update_available": true'*) ;;
     *) echo "已是最新版本，无需更新"; return 0 ;;
   esac
